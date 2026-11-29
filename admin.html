@@ -308,7 +308,7 @@ hr{
 
   </div>
 
-  <button id="addProduct" class="full">
+  <button id="addProduct" class="full" disabled>
     + إضافة منتج جديد
   </button>
 
@@ -645,11 +645,11 @@ import {
 import {
   collection,
   doc,
-  addDoc,
   updateDoc,
-  deleteDoc,
   onSnapshot,
-  serverTimestamp
+  serverTimestamp,
+  writeBatch,
+  deleteField
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 
 const ADMIN_UID =
@@ -658,8 +658,17 @@ const ADMIN_UID =
 const $ = id => document.getElementById(id);
 
 let products = [];
+let publicProducts = [];
+let privatePrices = new Map();
+
 let editingId = null;
 let unsubscribe = null;
+let unsubscribePrices = null;
+
+let productsReady = false;
+let pricesReady = false;
+let authGeneration = 0;
+
 let selectedColors = [];
 let selectedSizes = [];
 let saving = false;
@@ -673,6 +682,56 @@ const categoryNames = {
 function isAdmin(){
 
   return auth.currentUser?.uid === ADMIN_UID;
+
+}
+
+function dataReady(){
+
+  return productsReady && pricesReady;
+
+}
+
+function updateButtons(){
+
+  $("addProduct").disabled =
+    saving || !dataReady() || !isAdmin();
+
+  $("saveButton").disabled =
+    saving || !dataReady() || !isAdmin();
+
+  $("cancelEdit").disabled = saving;
+
+}
+
+function mergeProductPrices(){
+
+  updateButtons();
+
+  if(!isAdmin() || !dataReady()) return;
+
+  products = publicProducts.map(product=>{
+
+    const savedPrice = privatePrices.get(product.id);
+
+    return {
+
+      ...product,
+
+      price:
+        savedPrice?.price ??
+        product.price ??
+        null,
+
+      currency:
+        savedPrice?.currency ??
+        product.currency ??
+        "USD"
+
+    };
+
+  });
+
+  renderProducts();
 
 }
 
@@ -1123,6 +1182,8 @@ $("loginForm").addEventListener("submit",async event=>{
 
 onAuthStateChanged(auth,async user=>{
 
+  const generation = ++authGeneration;
+
   if(unsubscribe){
 
     unsubscribe();
@@ -1130,6 +1191,48 @@ onAuthStateChanged(auth,async user=>{
     unsubscribe = null;
 
   }
+
+  if(unsubscribePrices){
+
+    unsubscribePrices();
+
+    unsubscribePrices = null;
+
+  }
+
+  products = [];
+
+  publicProducts = [];
+
+  privatePrices.clear();
+
+  productsReady = false;
+
+  pricesReady = false;
+
+  editingId = null;
+
+  selectedColors = [];
+
+  selectedSizes = [];
+
+  $("editor").hidden = true;
+
+  $("productForm").reset();
+
+  $("productList").replaceChildren();
+
+  $("total").textContent = "0";
+
+  $("visible").textContent = "0";
+
+  $("hiddenCount").textContent = "0";
+
+  $("outOfStock").textContent = "0";
+
+  status("");
+
+  updateButtons();
 
   if(user && user.uid!==ADMIN_UID){
 
@@ -1151,25 +1254,11 @@ onAuthStateChanged(auth,async user=>{
 
   $("dashboard").hidden = !user;
 
-  if(!user){
-
-    products = [];
-
-    editingId = null;
-
-    selectedColors = [];
-
-    selectedSizes = [];
-
-    $("editor").hidden = true;
-
-    $("productList").replaceChildren();
-
-    return;
-
-  }
+  if(!user) return;
 
   $("loginMessage").textContent = "";
+
+  status("جاري تحميل المنتجات والأسعار...");
 
   unsubscribe = onSnapshot(
 
@@ -1177,7 +1266,9 @@ onAuthStateChanged(auth,async user=>{
 
     snapshot=>{
 
-      products = snapshot.docs.map(item=>({
+      if(generation!==authGeneration || !isAdmin()) return;
+
+      publicProducts = snapshot.docs.map(item=>({
 
         ...item.data(),
 
@@ -1185,13 +1276,85 @@ onAuthStateChanged(auth,async user=>{
 
       }));
 
-      renderProducts();
+      productsReady = true;
+
+      mergeProductPrices();
+
+      if(dataReady() &&
+        $("status").textContent==="جاري تحميل المنتجات والأسعار..."){
+
+        status("");
+
+      }
 
     },
 
     error=>{
 
+      if(generation!==authGeneration) return;
+
+      productsReady = false;
+
+      updateButtons();
+
       status("تعذر تحميل المنتجات: "+error.code);
+
+    }
+
+  );
+
+  unsubscribePrices = onSnapshot(
+
+    collection(db,"private_prices"),
+
+    snapshot=>{
+
+      if(generation!==authGeneration || !isAdmin()) return;
+
+      privatePrices = new Map(
+
+        snapshot.docs.map(item=>[
+
+          item.id,
+
+          item.data()
+
+        ])
+
+      );
+
+      pricesReady = true;
+
+      mergeProductPrices();
+
+      if(dataReady() &&
+        $("status").textContent==="جاري تحميل المنتجات والأسعار..."){
+
+        status("");
+
+      }
+
+    },
+
+    error=>{
+
+      if(generation!==authGeneration) return;
+
+      pricesReady = false;
+
+      privatePrices.clear();
+
+      products = [];
+
+      $("productList").replaceChildren();
+
+      $("editor").hidden = true;
+
+      $("productForm").reset();
+
+      updateButtons();
+
+      status("تعذر تحميل الأسعار المحمية: "+error.code);
 
     }
 
@@ -1208,6 +1371,8 @@ $("logout").onclick = async ()=>{
 };
 
 function renderProducts(){
+
+  if(!isAdmin() || !dataReady()) return;
 
   $("total").textContent = products.length;
 
@@ -1313,11 +1478,15 @@ function renderProducts(){
 
     price.textContent =
 
-      (product.price ?? "") + " " +
+      product.price==null
 
-      (product.currency || "USD") +
+      ? "السعر غير محدد"
 
-      " / " + unit;
+      : product.price + " " +
+
+        (product.currency || "USD") +
+
+        " / " + unit;
 
     card.appendChild(price);
 
@@ -1477,7 +1646,19 @@ function renderProducts(){
 
 function openEditor(product=null){
 
-  if(!isAdmin() || saving) return;
+  if(!isAdmin() || saving || !dataReady()) return;
+
+  if(product){
+
+    product = products.find(
+
+      item=>item.id===product.id
+
+    );
+
+    if(!product) return;
+
+  }
 
   editingId = product?.id || null;
 
@@ -1679,7 +1860,7 @@ $("productForm").addEventListener("submit",async event=>{
 
   event.preventDefault();
 
-  if(!isAdmin() || saving) return;
+  if(!isAdmin() || saving || !dataReady()) return;
 
   const image = $("image").value.trim();
 
@@ -1821,7 +2002,21 @@ $("productForm").addEventListener("submit",async event=>{
 
   }
 
-  const data = {
+  // الأسعار المحمية
+
+  const price = Number($("price").value);
+
+  const currency = $("currency").value;
+
+  const allowedCurrencies = [
+
+    "USD","JOD","SYP","SAR","AED"
+
+  ];
+
+  // البيانات العامة بدون أسعار
+
+  const publicData = {
 
     name:$("name").value.trim(),
 
@@ -1830,10 +2025,6 @@ $("productForm").addEventListener("submit",async event=>{
     category_id:$("category").value.trim(),
 
     description:$("description").value.trim(),
-
-    price:Number($("price").value),
-
-    currency:$("currency").value,
 
     stock:Number($("stock").value),
 
@@ -1885,21 +2076,23 @@ $("productForm").addEventListener("submit",async event=>{
 
   if(
 
-    !data.name ||
+    !publicData.name ||
 
-    !data.category ||
+    !publicData.category ||
 
     !$("price").value.trim() ||
 
     !$("stock").value.trim() ||
 
-    !Number.isFinite(data.price) ||
+    !Number.isFinite(price) ||
 
-    data.price<0 ||
+    price<0 ||
 
-    !Number.isSafeInteger(data.stock) ||
+    !allowedCurrencies.includes(currency) ||
 
-    data.stock<0
+    !Number.isSafeInteger(publicData.stock) ||
+
+    publicData.stock<0
 
   ){
 
@@ -1911,11 +2104,7 @@ $("productForm").addEventListener("submit",async event=>{
 
   saving = true;
 
-  $("saveButton").disabled = true;
-
-  $("cancelEdit").disabled = true;
-
-  $("addProduct").disabled = true;
+  updateButtons();
 
   editorMessage("جاري حفظ المنتج...");
 
@@ -1923,33 +2112,61 @@ $("productForm").addEventListener("submit",async event=>{
 
   try{
 
+    const productRef = currentEditingId
+
+      ? doc(db,"products",currentEditingId)
+
+      : doc(collection(db,"products"));
+
+    const priceRef = doc(
+
+      db,
+
+      "private_prices",
+
+      productRef.id
+
+    );
+
+    const batch = writeBatch(db);
+
     if(currentEditingId){
 
-      await updateDoc(
+      batch.update(productRef,{
 
-        doc(db,"products",currentEditingId),
+        ...publicData,
 
-        data
+        price:deleteField(),
 
-      );
+        currency:deleteField(),
+
+        offer_price:deleteField()
+
+      });
 
     }else{
 
-      await addDoc(
+      batch.set(productRef,{
 
-        collection(db,"products"),
+        ...publicData,
 
-        {
+        created_at:serverTimestamp()
 
-          ...data,
-
-          created_at:serverTimestamp()
-
-        }
-
-      );
+      });
 
     }
+
+    batch.set(priceRef,{
+
+      price:price,
+
+      currency:currency,
+
+      updated_at:serverTimestamp()
+
+    });
+
+    await batch.commit();
 
     status("تم حفظ المنتج بنجاح.");
 
@@ -1960,6 +2177,10 @@ $("productForm").addEventListener("submit",async event=>{
     selectedColors = [];
 
     selectedSizes = [];
+
+    $("productForm").reset();
+
+    renderVariants();
 
   }catch(error){
 
@@ -1975,11 +2196,7 @@ $("productForm").addEventListener("submit",async event=>{
 
     saving = false;
 
-    $("saveButton").disabled = false;
-
-    $("cancelEdit").disabled = false;
-
-    $("addProduct").disabled = false;
+    updateButtons();
 
   }
 
@@ -1987,17 +2204,29 @@ $("productForm").addEventListener("submit",async event=>{
 
 async function toggleProduct(product){
 
-  if(!isAdmin() || saving) return;
+  if(!isAdmin() || saving || !dataReady()) return;
+
+  const latest = products.find(
+
+    item=>item.id===product.id
+
+  );
+
+  if(!latest) return;
+
+  saving = true;
+
+  updateButtons();
 
   try{
 
     await updateDoc(
 
-      doc(db,"products",product.id),
+      doc(db,"products",latest.id),
 
       {
 
-        active:!product.active,
+        active:!latest.active,
 
         updated_at:serverTimestamp()
 
@@ -2017,13 +2246,19 @@ async function toggleProduct(product){
 
     );
 
+  }finally{
+
+    saving = false;
+
+    updateButtons();
+
   }
 
 }
 
 async function removeProduct(product){
 
-  if(!isAdmin() || saving) return;
+  if(!isAdmin() || saving || !dataReady()) return;
 
   if(!confirm(
 
@@ -2031,17 +2266,41 @@ async function removeProduct(product){
 
   )) return;
 
+  saving = true;
+
+  updateButtons();
+
   try{
 
-    await deleteDoc(
+    const batch = writeBatch(db);
+
+    batch.delete(
 
       doc(db,"products",product.id)
 
     );
 
+    batch.delete(
+
+      doc(db,"private_prices",product.id)
+
+    );
+
+    await batch.commit();
+
     if(editingId===product.id){
 
-      closeEditor();
+      $("editor").hidden = true;
+
+      editingId = null;
+
+      selectedColors = [];
+
+      selectedSizes = [];
+
+      $("productForm").reset();
+
+      renderVariants();
 
     }
 
@@ -2057,17 +2316,27 @@ async function removeProduct(product){
 
     );
 
+  }finally{
+
+    saving = false;
+
+    updateButtons();
+
   }
 
 }
 
 renderVariants();
 
+updateButtons();
+
 </script>
 
 <script type="module" src="./upload.js"></script>
 
 <script type="module" src="./categories.js?v=21"></script>
+
 <script type="module" src="./admin-offers.js?v=2"></script>
+
 </body>
 </html>
