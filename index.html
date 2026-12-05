@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -2271,14 +2270,14 @@ function renderCategories(){
       const image =
         document.createElement("img");
 
-      image.src = imageURL;
+      image.loading = "lazy";
+
+      image.decoding = "async";
 
       image.alt =
         displayCategoryName(category);
 
-      image.loading = "eager";
-
-      image.decoding = "async";
+      image.src = imageURL;
 
       image.onerror = ()=>{
 
@@ -2370,11 +2369,13 @@ function makeProduct(product){
 
     image.className = "product-image";
 
-    image.src = imageURL;
+    image.loading = "lazy";
+
+    image.decoding = "async";
 
     image.alt = product.name;
 
-    image.loading = "lazy";
+    image.src = imageURL;
 
     image.onerror = ()=>{
 
@@ -3400,11 +3401,13 @@ function renderCart(){
       const image =
         document.createElement("img");
 
-      image.src = imageURL;
+      image.loading = "lazy";
+
+      image.decoding = "async";
 
       image.alt = item.name;
 
-      image.loading = "lazy";
+      image.src = imageURL;
 
       image.onerror = ()=>image.hidden=true;
 
@@ -4703,4 +4706,3 @@ if("serviceWorker" in navigator){
 
 </body>
 </html>
-
