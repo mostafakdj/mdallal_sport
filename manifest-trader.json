@@ -1,0 +1,33 @@
+{
+  "id": "/wh0",
+  "name": "MDALLAL SPORTS - التجار",
+  "short_name": "MDALLAL تجار",
+  "description": "كتالوج المعدات والأدوات الرياضية بالجملة للتجار",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/wh0",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FFFFFF",
+  "theme_color": "#101010",
+  "categories": [
+    "shopping",
+    "sports",
+    "business"
+  ],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
