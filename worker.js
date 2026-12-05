@@ -1,10 +1,8 @@
-const FIRESTORE =
-  "https://firestore.googleapis.com/v1/projects/mdallal-sport/databases/(default)/documents";
+const FIRESTORE = "https://firestore.googleapis.com/v1/projects/mdallal-sport/databases/(default)/documents";
 
 const CACHE_SECONDS = 300;
 
-const PRICE_API =
-  "https://mdallal-prices.mustafanujoom-453.workers.dev/prices";
+const PRICE_API = "https://mdallal-prices.internal/prices";
 
 const PRODUCT_FIELDS = [
   "name", "description", "category",
@@ -26,7 +24,6 @@ const CATEGORY_FIELDS = [
 ];
 
 function decode(value) {
-
   if (!value) return null;
 
   if ("stringValue" in value)
@@ -45,8 +42,7 @@ function decode(value) {
     return value.timestampValue;
 
   if ("arrayValue" in value)
-    return (value.arrayValue.values || [])
-      .map(decode);
+    return (value.arrayValue.values || []).map(decode);
 
   if ("mapValue" in value)
     return Object.fromEntries(
@@ -120,15 +116,12 @@ async function readCollection(collection, fields) {
       };
 
       for (const field of fields) {
-
         if (doc.fields && field in doc.fields) {
           data[field] = decode(doc.fields[field]);
         }
-
       }
 
       return data;
-
     });
 }
 
@@ -151,15 +144,10 @@ function output(response, header, value) {
     response
   );
 
-  r.headers.set(
-    "Cache-Control",
-    "no-store"
-  );
-
+  r.headers.set("Cache-Control", "no-store");
   r.headers.set(header, value);
 
   return r;
-
 }
 
 // ==========================================
@@ -244,7 +232,6 @@ async function catalog(request, ctx) {
     );
 
   }
-
 }
 
 // ==========================================
@@ -256,37 +243,28 @@ const encoder = new TextEncoder();
 async function signature(secret, message) {
 
   const key = await crypto.subtle.importKey(
-
     "raw",
-
     encoder.encode(secret),
-
     {
       name: "HMAC",
       hash: "SHA-256"
     },
-
     false,
-
     ["sign"]
-
   );
 
   const bytes = new Uint8Array(
-
     await crypto.subtle.sign(
       "HMAC",
       key,
       encoder.encode(message)
     )
-
   );
 
   return Array.from(
     bytes,
     b => b.toString(16).padStart(2, "0")
   ).join("");
-
 }
 
 function equal(a, b) {
@@ -298,34 +276,25 @@ function equal(a, b) {
   let diff = 0;
 
   for (let i = 0; i < a.length; i++) {
-
-    diff |=
-      a.charCodeAt(i) ^ b.charCodeAt(i);
-
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   }
 
   return diff === 0;
-
 }
 
 // ==========================================
-// التحقق من صلاحية جلسة التاجر
+// التحقق من جلسة التاجر
 // ==========================================
 
 async function authorized(request, secret) {
 
   const token =
-
     (request.headers.get("Cookie") || "")
-
       .split(";")
-
       .map(s => s.trim())
-
       .find(s =>
         s.startsWith("__Secure-mdallal-trader=")
       )
-
       ?.split("=")[1] || "";
 
   const match =
@@ -335,18 +304,16 @@ async function authorized(request, secret) {
     !match ||
     Number(match[1]) <= Math.floor(Date.now() / 1000)
   ) {
-
     return false;
-
   }
 
-  const expected = await signature(
-    secret,
-    "trader-session-v1:" + match[1]
+  return equal(
+    match[2],
+    await signature(
+      secret,
+      "trader-session-v1:" + match[1]
+    )
   );
-
-  return equal(match[2], expected);
-
 }
 
 // ==========================================
@@ -356,14 +323,12 @@ async function authorized(request, secret) {
 async function traderPage(request, env) {
 
   if (!env.PRICE_ACCESS_KEY) {
-
     return json(
       {
         error: "Trader service unavailable"
       },
       503
     );
-
   }
 
   const url = new URL(request.url);
@@ -372,14 +337,12 @@ async function traderPage(request, env) {
   url.search = "";
 
   const asset = await env.ASSETS.fetch(
-
     new Request(
       url.toString(),
       {
         method: "GET"
       }
     )
-
   );
 
   if (!asset.ok) {
@@ -390,9 +353,7 @@ async function traderPage(request, env) {
     Math.floor(Date.now() / 1000) + 86400;
 
   const token =
-
     expires + "." +
-
     await signature(
       env.PRICE_ACCESS_KEY,
       "trader-session-v1:" + expires
@@ -419,19 +380,15 @@ async function traderPage(request, env) {
   );
 
   response.headers.append(
-
     "Set-Cookie",
-
     `__Secure-mdallal-trader=${token}; Path=/api/prices; Max-Age=86400; Secure; HttpOnly; SameSite=Strict`
-
   );
 
   return response;
-
 }
 
 // ==========================================
-// تحميل الأسعار الخاصة بالتجار
+// تحميل الأسعار عبر Service Binding
 // ==========================================
 
 async function prices(request, env, ctx) {
@@ -439,21 +396,17 @@ async function prices(request, env, ctx) {
   const secret = env.PRICE_ACCESS_KEY;
 
   if (!secret) {
-
     return json(
       { authorized: false },
       503
     );
-
   }
 
   if (!await authorized(request, secret)) {
-
     return json(
       { authorized: false },
       401
     );
-
   }
 
   const origin = request.headers.get("Origin");
@@ -462,12 +415,10 @@ async function prices(request, env, ctx) {
     origin &&
     origin !== new URL(request.url).origin
   ) {
-
     return json(
       { authorized: false },
       403
     );
-
   }
 
   try {
@@ -477,9 +428,7 @@ async function prices(request, env, ctx) {
     url.pathname = "/api/_internal-price-cache";
 
     url.search =
-
       "v=" +
-
       await signature(
         secret,
         "price-cache-v1"
@@ -492,42 +441,59 @@ async function prices(request, env, ctx) {
     const cached = await cache.match(key);
 
     if (cached) {
-
       return output(
         cached,
         "X-Price-Cache",
         "HIT"
       );
+    }
+
+    // التحقق من وجود الربط الداخلي
+
+    if (!env.PRICE_SERVICE) {
+
+      console.error(
+        "PRICE_SERVICE binding missing"
+      );
+
+      return json(
+        {
+          authorized: false,
+          error: "Price service unavailable"
+        },
+        503
+      );
 
     }
 
-    const upstream = await fetch(
+    // الاتصال المباشر بخدمة الأسعار
 
-      PRICE_API,
+    const upstream = await env.PRICE_SERVICE.fetch(
+      new Request(
+        PRICE_API,
+        {
+          method: "POST",
 
-      {
+          headers: {
+            "Authorization": "Bearer " + secret,
+            "Content-Type": "application/json"
+          },
 
-        method: "POST",
+          body: "{}",
 
-        headers: {
-
-          "Authorization": "Bearer " + secret,
-
-          "Content-Type": "application/json"
-
-        },
-
-        body: "{}",
-
-        redirect: "error",
-
-        signal: AbortSignal.timeout(15000)
-
-      }
-
+          redirect: "error"
+        }
+      )
     );
 
+    // تسجيل رقم الخطأ الحقيقي
+
     if (!upstream.ok) {
+
+      console.error(
+        "Price upstream HTTP status:",
+        upstream.status
+      );
 
       return json(
         {
@@ -542,15 +508,10 @@ async function prices(request, env, ctx) {
     const data = await upstream.json();
 
     if (
-
       data.authorized !== true ||
-
       !data.prices ||
-
       typeof data.prices !== "object" ||
-
       Array.isArray(data.prices)
-
     ) {
 
       return json(
@@ -561,48 +522,36 @@ async function prices(request, env, ctx) {
     }
 
     const response = Response.json(
-
       {
-
         authorized: true,
-
         prices: data.prices
-
       },
-
       {
-
         headers: {
-
           "Cache-Control":
             `public, max-age=${CACHE_SECONDS}`,
 
           "X-Content-Type-Options": "nosniff"
-
         }
-
       }
-
     );
 
     ctx.waitUntil(
-
       cache.put(key, response.clone())
         .catch(() => {})
-
     );
 
     return output(
-
       response,
-
       "X-Price-Cache",
-
       "MISS"
-
     );
 
   } catch {
+
+    console.error(
+      "Price service binding or response processing failed"
+    );
 
     return json(
       {
@@ -613,7 +562,6 @@ async function prices(request, env, ctx) {
     );
 
   }
-
 }
 
 // ==========================================
@@ -626,36 +574,26 @@ export default {
 
     const url = new URL(request.url);
 
-    // فحص حالة Worker
+    // فحص إصدار Worker
 
     if (
-
       url.pathname === "/api/health" &&
-
       request.method === "GET"
-
     ) {
 
       return json({
-
         status: "ok",
-
         service: "mdallal-sport",
-
-        version: "1.2.0"
-
+        version: "1.2.1"
       });
 
     }
 
-    // الكتالوج العام بدون أسعار
+    // الكتالوج العام
 
     if (
-
       url.pathname === "/api/catalog" &&
-
       request.method === "GET"
-
     ) {
 
       return catalog(request, ctx);
@@ -665,51 +603,36 @@ export default {
     // رابط التجار
 
     if (
-
       url.pathname === "/wh0" &&
-
       request.method === "GET"
-
     ) {
 
       return traderPage(request, env);
 
     }
 
-    // تصحيح رابط التجار
+    // تصحيح مسار رابط التجار
 
     if (
-
       url.pathname === "/wh0/" &&
-
       request.method === "GET"
-
     ) {
 
       return new Response(null, {
-
         status: 302,
-
         headers: {
-
           Location: "/wh0",
-
           "Cache-Control": "no-store"
-
         }
-
       });
 
     }
 
-    // الأسعار الخاصة
+    // خدمة الأسعار
 
     if (
-
       url.pathname === "/api/prices" &&
-
       request.method === "POST"
-
     ) {
 
       return prices(request, env, ctx);
@@ -719,11 +642,8 @@ export default {
     // منع الوصول إلى المسارات الداخلية
 
     if (
-
       url.pathname.startsWith("/api/") ||
-
       url.pathname.startsWith("/wh0/")
-
     ) {
 
       return json(
@@ -733,7 +653,7 @@ export default {
 
     }
 
-    // عرض ملفات الموقع الطبيعية
+    // عرض ملفات الموقع
 
     return env.ASSETS.fetch(request);
 
