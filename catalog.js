@@ -20,7 +20,8 @@ const PRICE_API =
 const PRICE_STORAGE_KEY =
   "mdallal_private_access_v1";
 
-const PRICE_REFRESH_INTERVAL = 60000;
+const PRICE_REFRESH_INTERVAL = 300000;
+let lastPriceAttempt = 0;
 
 let privatePrices = Object.create(null);
 let priceAccessKey = "";
@@ -105,10 +106,12 @@ function clearPrices(){
 
 async function loadPrivatePrices(){
 
-  if(!priceAccessKey || pricesLoading){
+  if(!priceAccessKey || pricesLoading ||
+     Date.now() - lastPriceAttempt < PRICE_REFRESH_INTERVAL){
     return;
   }
 
+  lastPriceAttempt = Date.now();
   pricesLoading = true;
 
   const generation = ++priceGeneration;
@@ -268,6 +271,7 @@ function refreshPriceAccess(){
     activePriceRequest = null;
     pricesLoading = false;
     priceAccessKey = nextKey;
+    lastPriceAttempt = 0;
 
     clearPrices();
     publishCatalog();
