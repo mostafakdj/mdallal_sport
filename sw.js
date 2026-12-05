@@ -1,4 +1,4 @@
-const CACHE_NAME = "mdallal-sports-auto-v3";
+const CACHE_NAME = "mdallal-sports-auto-v4";
 
 const SCOPE = self.registration.scope;
 
@@ -13,7 +13,7 @@ self.addEventListener("install", event => {
 });
 
 // ==========================================
-// حذف التخزين المؤقت للإصدارات القديمة
+// حذف التخزين المؤقت القديم
 // ==========================================
 
 self.addEventListener("activate", event => {
@@ -54,7 +54,7 @@ self.addEventListener("message", event => {
 });
 
 // ==========================================
-// تحديد الملفات المسموح بتخزينها
+// تحديد الملفات الثابتة
 // ==========================================
 
 function isStaticFile(url) {
@@ -95,6 +95,36 @@ function isSensitiveRequest(request, url) {
 }
 
 // ==========================================
+// رسالة انقطاع الإنترنت
+// ==========================================
+
+function offlineResponse() {
+
+  return new Response(
+
+    "لا يوجد اتصال بالإنترنت. يرجى إعادة المحاولة.",
+
+    {
+
+      status: 503,
+
+      headers: {
+
+        "Content-Type":
+          "text/plain; charset=UTF-8",
+
+        "Cache-Control":
+          "no-store"
+
+      }
+
+    }
+
+  );
+
+}
+
+// ==========================================
 // إدارة طلبات الموقع
 // ==========================================
 
@@ -106,8 +136,6 @@ self.addEventListener("fetch", event => {
 
   if (
 
-    request.method !== "GET" ||
-
     url.origin !== self.location.origin ||
 
     !url.href.startsWith(SCOPE)
@@ -118,33 +146,60 @@ self.addEventListener("fetch", event => {
 
   }
 
-  // عدم تخزين بيانات المنتجات والأسعار
-  // أو لوحة التحكم داخل Service Worker
+  const isNavigation =
+    request.mode === "navigate";
+
+  // ========================================
+  // الطلبات الحساسة: الشبكة فقط
+  // ========================================
 
   if (isSensitiveRequest(request, url)) {
 
-    event.respondWith(
+    event.respondWith((async () => {
 
-      fetch(request, {
+      try {
 
-        cache: "no-store"
+        return await fetch(request, {
 
-      })
+          cache: "no-store"
 
-    );
+        });
+
+      } catch {
+
+        if (isNavigation) {
+
+          return offlineResponse();
+
+        }
+
+        return Response.error();
+
+      }
+
+    })());
 
     return;
 
   }
 
-  const isNavigation =
-    request.mode === "navigate";
+  // عدم تخزين طلبات POST وغيرها
+
+  if (request.method !== "GET") {
+
+    return;
+
+  }
 
   if (!isNavigation && !isStaticFile(url)) {
 
     return;
 
   }
+
+  // ========================================
+  // إدارة الملفات العامة
+  // ========================================
 
   event.respondWith((async () => {
 
@@ -153,11 +208,14 @@ self.addEventListener("fetch", event => {
 
     try {
 
-      // الشبكة أولاً للحصول على أحدث نسخة
+      // صفحات الموقع: أحدث نسخة من الشبكة
+      // الملفات الثابتة: الاستفادة من HTTP Cache
 
       const response = await fetch(request, {
 
-        cache: "no-store"
+        cache: isNavigation
+          ? "no-store"
+          : "default"
 
       });
 
@@ -184,7 +242,8 @@ self.addEventListener("fetch", event => {
 
           isNavigation ||
 
-          !contentType.includes("text/html")
+          !contentType.toLowerCase()
+            .includes("text/html")
 
         );
 
@@ -214,19 +273,16 @@ self.addEventListener("fetch", event => {
 
       } else {
 
-        // إزالة أي نسخة قديمة لم يعد
-        // مسموحاً بتخزينها
-
         await cache.delete(request);
 
       }
 
       return response;
 
-    } catch (error) {
+    } catch {
 
-      // استخدام آخر نسخة محفوظة
-      // عند انقطاع الاتصال فقط
+      // استخدام آخر نسخة عامة محفوظة
+      // عند انقطاع الإنترنت فقط
 
       const cached =
         await cache.match(request);
@@ -239,27 +295,7 @@ self.addEventListener("fetch", event => {
 
       if (isNavigation) {
 
-        return new Response(
-
-          "لا يوجد اتصال بالإنترنت. يرجى إعادة المحاولة.",
-
-          {
-
-            status: 503,
-
-            headers: {
-
-              "Content-Type":
-                "text/plain; charset=UTF-8",
-
-              "Cache-Control":
-                "no-store"
-
-            }
-
-          }
-
-        );
+        return offlineResponse();
 
       }
 
