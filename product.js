@@ -1,4 +1,3 @@
-
 const style = document.createElement("style");
 
 style.textContent = `
@@ -1095,7 +1094,13 @@ function openProduct(card){
 
   if(currentImage){
 
-    $("detailImage").src = currentImage;
+    const detailImage = $("detailImage");
+    detailImage.decoding = "async";
+    if(typeof window.mdallalSetImage === "function"){
+      window.mdallalSetImage(detailImage, currentImage, 800);
+    }else{
+      detailImage.src = currentImage;
+    }
 
     $("detailImage").alt = currentName;
 
