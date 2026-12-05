@@ -1,12 +1,3 @@
-import { db } from "./firebase-config.js";
-
-import {
-  collection,
-  query,
-  where,
-  onSnapshot
-} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
-
 const $ = id => document.getElementById(id);
 
 const OFFER_KEY = "__offers__";
@@ -464,19 +455,19 @@ function makeOfferCard(product){
 
     const image = document.createElement("img");
 
-    image.src = url;
-
-    image.alt = product.name || "";
-
     image.loading = "lazy";
-
-    image.onerror = () => {
-
+    image.decoding = "async";
+    image.alt = product.name || "";
+    const onFailure = () => {
       image.remove();
-
       imageBox.append("📦");
-
     };
+    if(typeof mdallalSetImage === "function"){
+      mdallalSetImage(image,url,800,onFailure);
+    }else{
+      image.onerror = onFailure;
+      image.src = url;
+    }
 
     imageBox.appendChild(image);
 
@@ -914,6 +905,11 @@ document.addEventListener("keydown",event => {
 
 },true);
 
+function syncOffers(items){
+  catalogProducts = Array.isArray(items) ? items.slice() : [];
+  offers = new Map(catalogProducts.map(product => [String(product.id), product]));
+}
+
 const originalCatalog = window.setCatalogData;
 
 if(typeof originalCatalog === "function"){
@@ -922,11 +918,7 @@ if(typeof originalCatalog === "function"){
 
     originalCatalog(data);
 
-    catalogProducts = Array.isArray(data.products)
-
-      ? data.products
-
-      : [];
+    syncOffers(typeof products !== "undefined" ? products : data.products);
 
     refresh();
 
@@ -936,7 +928,7 @@ if(typeof originalCatalog === "function"){
 
 if(typeof products !== "undefined"){
 
-  catalogProducts = products.slice();
+  syncOffers(products);
 
 }
 
@@ -1059,46 +1051,6 @@ if(modal){
 $("search")?.addEventListener(
 
   "input",scheduleRefresh
-
-);
-
-onSnapshot(
-
-  query(
-
-    collection(db,"products"),
-
-    where("active","==",true)
-
-  ),
-
-  snapshot => {
-
-    offers = new Map(
-
-      snapshot.docs.map(item => [
-
-        item.id,
-
-        item.data()
-
-      ])
-
-    );
-
-    refresh();
-
-  },
-
-  error => {
-
-    console.error("Offers error:",error);
-
-    offers.clear();
-
-    refresh();
-
-  }
 
 );
 
