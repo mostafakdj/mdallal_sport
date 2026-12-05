@@ -1,8 +1,10 @@
-const FIRESTORE = "https://firestore.googleapis.com/v1/projects/mdallal-sport/databases/(default)/documents";
+const FIRESTORE =
+  "https://firestore.googleapis.com/v1/projects/mdallal-sport/databases/(default)/documents";
 
 const CACHE_SECONDS = 300;
 
-const PRICE_API = "https://mdallal-prices.internal/prices";
+const PRICE_API =
+  "https://mdallal-prices.mustafanujoom-453.workers.dev/prices";
 
 const PRODUCT_FIELDS = [
   "name", "description", "category",
@@ -23,7 +25,12 @@ const CATEGORY_FIELDS = [
   "old_names", "order"
 ];
 
+// ==========================================
+// قراءة بيانات Firebase
+// ==========================================
+
 function decode(value) {
+
   if (!value) return null;
 
   if ("stringValue" in value)
@@ -33,7 +40,7 @@ function decode(value) {
     return Number(value.integerValue);
 
   if ("doubleValue" in value)
-    return Number(value.doubleValue);
+    return value.doubleValue;
 
   if ("booleanValue" in value)
     return value.booleanValue;
@@ -117,9 +124,11 @@ async function readCollection(collection, fields) {
       };
 
       for (const field of fields) {
+
         if (doc.fields && field in doc.fields) {
           data[field] = decode(doc.fields[field]);
         }
+
       }
 
       return data;
@@ -127,15 +136,21 @@ async function readCollection(collection, fields) {
     });
 }
 
+// ==========================================
+// تجهيز الاستجابات
+// ==========================================
+
 function json(data, status = 200) {
 
   return Response.json(data, {
+
     status,
 
     headers: {
-      "Cache-Control": "no-store",
+      "Cache-Control": "no-store, private",
       "X-Content-Type-Options": "nosniff"
     }
+
   });
 
 }
@@ -144,14 +159,21 @@ function output(response, header, value) {
 
   const r = new Response(
     response.body,
-    response
+    {
+      status: response.status,
+      headers: new Headers(response.headers)
+    }
   );
 
-  r.headers.set("Cache-Control", "no-store");
+  r.headers.set(
+    "Cache-Control",
+    "no-store, private"
+  );
 
   r.headers.set(header, value);
 
   return r;
+
 }
 
 // ==========================================
@@ -170,7 +192,17 @@ async function catalog(request, ctx) {
 
   const key = new Request(url.toString());
 
-  const cached = await cache.match(key);
+  let cached = null;
+
+  try {
+
+    cached = await cache.match(key);
+
+  } catch {
+
+    console.warn("Catalog cache read failed");
+
+  }
 
   if (cached) {
 
@@ -216,10 +248,20 @@ async function catalog(request, ctx) {
       }
     );
 
-    ctx.waitUntil(
-      cache.put(key, response.clone())
-        .catch(() => {})
-    );
+    try {
+
+      ctx.waitUntil(
+        cache.put(key, response.clone())
+          .catch(() => {
+            console.warn("Catalog cache write failed");
+          })
+      );
+
+    } catch {
+
+      console.warn("Catalog cache unavailable");
+
+    }
 
     return output(
       response,
@@ -238,6 +280,7 @@ async function catalog(request, ctx) {
     );
 
   }
+
 }
 
 // ==========================================
@@ -314,7 +357,9 @@ async function authorized(request, secret) {
     !match ||
     Number(match[1]) <= Math.floor(Date.now() / 1000)
   ) {
+
     return false;
+
   }
 
   return equal(
@@ -359,7 +404,9 @@ async function traderPage(request, env) {
   );
 
   if (!asset.ok) {
+
     return asset;
+
   }
 
   const expires =
@@ -374,7 +421,10 @@ async function traderPage(request, env) {
 
   const response = new Response(
     asset.body,
-    asset
+    {
+      status: asset.status,
+      headers: new Headers(asset.headers)
+    }
   );
 
   response.headers.set(
@@ -402,7 +452,81 @@ async function traderPage(request, env) {
 }
 
 // ==========================================
-// تحميل الأسعار والتشخيص التفصيلي
+// تسجيل الأخطاء بطريقة آمنة
+// ==========================================
+
+function diagnostic(stage, error) {
+
+  const allowedNames = [
+    "TypeError",
+    "SyntaxError",
+    "Error",
+    "AbortError",
+    "RangeError",
+    "NetworkError",
+    "SecurityError",
+    "InvalidStateError"
+  ];
+
+  const type = allowedNames.includes(error?.name)
+    ? error.name
+    : "UnknownError";
+
+  const message = String(error?.message || "");
+
+  let reason = "unclassified";
+
+  if (/invalid.*header|header.*invalid/i.test(message)) {
+
+    reason = "invalid-request-header";
+
+  } else if (/fetch is not a function/i.test(message)) {
+
+    reason = "binding-fetch-not-function";
+
+  } else if (/invalid.*url|failed to parse url/i.test(message)) {
+
+    reason = "invalid-request-url";
+
+  } else if (/redirect/i.test(message)) {
+
+    reason = "unexpected-redirect";
+
+  } else if (/network|connection|connect/i.test(message)) {
+
+    reason = "network-or-connection-error";
+
+  } else if (/service|binding/i.test(message)) {
+
+    reason = "service-binding-error";
+
+  } else if (/body|stream/i.test(message)) {
+
+    reason = "request-body-or-stream-error";
+
+  } else if (/illegal invocation/i.test(message)) {
+
+    reason = "illegal-invocation";
+
+  } else if (/internal error/i.test(message)) {
+
+    reason = "worker-internal-error";
+
+  }
+
+  console.error(
+    "Price diagnostic: stage=" +
+    stage +
+    " type=" +
+    type +
+    " reason=" +
+    reason
+  );
+
+}
+
+// ==========================================
+// تحميل أسعار التجار
 // ==========================================
 
 async function prices(request, env, ctx) {
@@ -410,6 +534,8 @@ async function prices(request, env, ctx) {
   const secret = env.PRICE_ACCESS_KEY;
 
   if (!secret) {
+
+    console.error("PRICE_ACCESS_KEY missing");
 
     return json(
       { authorized: false },
@@ -445,7 +571,9 @@ async function prices(request, env, ctx) {
 
   try {
 
-    // المرحلة الأولى: مفتاح التخزين المؤقت
+    // ======================================
+    // إنشاء مفتاح التخزين المؤقت
+    // ======================================
 
     const url = new URL(request.url);
 
@@ -458,15 +586,34 @@ async function prices(request, env, ctx) {
         "price-cache-v1"
       );
 
-    const key = new Request(url.toString());
+    url.hash = "";
+
+    const key = new Request(
+      url.toString(),
+      {
+        method: "GET"
+      }
+    );
 
     const cache = caches.default;
 
-    // المرحلة الثانية: قراءة التخزين المؤقت
+    // ======================================
+    // قراءة الأسعار المخزنة مؤقتاً
+    // ======================================
 
     stage = "cache-match";
 
-    const cached = await cache.match(key);
+    let cached = null;
+
+    try {
+
+      cached = await cache.match(key);
+
+    } catch (error) {
+
+      diagnostic("cache-match", error);
+
+    }
 
     if (cached) {
 
@@ -478,12 +625,19 @@ async function prices(request, env, ctx) {
 
     }
 
-    // التحقق من وجود الربط الداخلي
+    // ======================================
+    // التحقق من الربط الداخلي
+    // ======================================
 
-    if (!env.PRICE_SERVICE) {
+    stage = "binding-check";
+
+    if (
+      !env.PRICE_SERVICE ||
+      typeof env.PRICE_SERVICE.fetch !== "function"
+    ) {
 
       console.error(
-        "PRICE_SERVICE binding missing"
+        "Price diagnostic: invalid PRICE_SERVICE binding"
       );
 
       return json(
@@ -496,32 +650,70 @@ async function prices(request, env, ctx) {
 
     }
 
-    // المرحلة الثالثة: الاتصال بخدمة الأسعار
+    // ======================================
+    // تجهيز الطلب بشكل مستقل
+    // ======================================
+
+    stage = "request-headers";
+
+    const headers = new Headers();
+
+    headers.set(
+      "Authorization",
+      "Bearer " + secret
+    );
+
+    headers.set(
+      "Content-Type",
+      "application/json"
+    );
+
+    headers.set(
+      "Accept",
+      "application/json"
+    );
+
+    stage = "request-options";
+
+    const options = {
+
+      method: "POST",
+
+      headers,
+
+      body: "{}",
+
+      redirect: "manual"
+
+    };
+
+    // ======================================
+    // الاتصال الداخلي بخدمة الأسعار
+    // ======================================
 
     stage = "service-fetch";
 
-    const upstream = await env.PRICE_SERVICE.fetch(
-      new Request(
+    const upstream =
+      await env.PRICE_SERVICE.fetch(
         PRICE_API,
-        {
-          method: "POST",
+        options
+      );
 
-          headers: {
-            "Authorization": "Bearer " + secret,
-            "Content-Type": "application/json"
-          },
+    // ======================================
+    // التحقق من استجابة خدمة الأسعار
+    // ======================================
 
-          body: "{}",
+    stage = "service-status";
 
-          redirect: "error"
-        }
-      )
+    console.log(
+      "Price upstream HTTP status: " +
+      upstream.status
     );
 
     if (!upstream.ok) {
 
       console.error(
-        "Price upstream HTTP status:",
+        "Price upstream failed: HTTP " +
         upstream.status
       );
 
@@ -535,7 +727,9 @@ async function prices(request, env, ctx) {
 
     }
 
-    // المرحلة الرابعة: قراءة استجابة الأسعار
+    // ======================================
+    // قراءة الأسعار
+    // ======================================
 
     stage = "response-json";
 
@@ -554,13 +748,18 @@ async function prices(request, env, ctx) {
       );
 
       return json(
-        { authorized: false },
+        {
+          authorized: false,
+          error: "Invalid price response"
+        },
         503
       );
 
     }
 
-    // المرحلة الخامسة: تجهيز الاستجابة
+    // ======================================
+    // تجهيز استجابة الأسعار
+    // ======================================
 
     stage = "response-create";
 
@@ -579,22 +778,36 @@ async function prices(request, env, ctx) {
       }
     );
 
-    // المرحلة السادسة: حفظ التخزين المؤقت
+    // ======================================
+    // التخزين المؤقت لمدة خمس دقائق
+    // ======================================
 
     stage = "cache-put";
 
-    ctx.waitUntil(
-      cache.put(key, response.clone())
-        .catch(() =>
-          console.error(
-            "Price diagnostic: cache-put rejected"
-          )
-        )
-    );
+    try {
 
-    // المرحلة السابعة: إرسال الاستجابة
+      ctx.waitUntil(
+        cache.put(key, response.clone())
+          .catch(error => {
+
+            diagnostic("cache-put", error);
+
+          })
+      );
+
+    } catch (error) {
+
+      diagnostic("cache-put", error);
+
+    }
+
+    // ======================================
+    // إرسال الأسعار إلى التاجر
+    // ======================================
 
     stage = "response-output";
+
+    console.log("Price service request successful");
 
     return output(
       response,
@@ -604,25 +817,7 @@ async function prices(request, env, ctx) {
 
   } catch (error) {
 
-    const kind = [
-      "TypeError",
-      "SyntaxError",
-      "Error",
-      "AbortError",
-      "RangeError",
-      "NetworkError",
-      "SecurityError",
-      "InvalidStateError"
-    ].includes(error?.name)
-      ? error.name
-      : "UnknownError";
-
-    console.error(
-      "Price diagnostic: stage=" +
-      stage +
-      " type=" +
-      kind
-    );
+    diagnostic(stage, error);
 
     return json(
       {
@@ -656,7 +851,7 @@ export default {
       return json({
         status: "ok",
         service: "mdallal-sport",
-        version: "1.2.2"
+        version: "1.2.3"
       });
 
     }
