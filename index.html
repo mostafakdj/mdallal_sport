@@ -2435,16 +2435,18 @@ function makeProduct(product){
 
   price.className = "price";
 
-  price.textContent =
+  const canShowPrice =
+    typeof window.mdallalHasPriceAccess === "function" &&
+    window.mdallalHasPriceAccess() &&
+    product.price !== null &&
+    product.price !== undefined &&
+    product.price !== "";
 
-    product.price!==null &&
-
-    product.price!==undefined
-
-      ? product.price+" "+
-        (product.currency || "")
-
-      : "السعر عند الاستفسار";
+  price.textContent = canShowPrice
+    ? product.price + " " + (product.currency || "")
+    : "";
+  price.hidden = !canShowPrice;
+  if (!canShowPrice) price.style.display = "none";
 
   const sale =
     document.createElement("div");
@@ -4706,9 +4708,9 @@ if("serviceWorker" in navigator){
 
 </script>
 
-<script src="./price-display.js?v=1"></script>
 
-<script type="module" src="./catalog.js?v=33"></script>
+
+<script type="module" src="./catalog.js?v=34"></script>
 
 <script type="module" src="./product.js?v=31"></script>
 
