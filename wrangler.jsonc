@@ -10,5 +10,11 @@
       "/wh0",
       "/wh0/*"
     ]
-  }
+  },
+  "services": [
+    {
+      "binding": "PRICE_SERVICE",
+      "service": "mdallal-prices"
+    }
+  ]
 }
