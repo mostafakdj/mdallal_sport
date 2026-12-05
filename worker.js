@@ -66,6 +66,7 @@ async function readCollection(collection, fields) {
 
       body: JSON.stringify({
         structuredQuery: {
+
           from: [
             { collectionId: collection }
           ],
@@ -122,6 +123,7 @@ async function readCollection(collection, fields) {
       }
 
       return data;
+
     });
 }
 
@@ -129,6 +131,7 @@ function json(data, status = 200) {
 
   return Response.json(data, {
     status,
+
     headers: {
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff"
@@ -145,6 +148,7 @@ function output(response, header, value) {
   );
 
   r.headers.set("Cache-Control", "no-store");
+
   r.headers.set(header, value);
 
   return r;
@@ -169,11 +173,13 @@ async function catalog(request, ctx) {
   const cached = await cache.match(key);
 
   if (cached) {
+
     return output(
       cached,
       "X-Catalog-Cache",
       "HIT"
     );
+
   }
 
   try {
@@ -265,6 +271,7 @@ async function signature(secret, message) {
     bytes,
     b => b.toString(16).padStart(2, "0")
   ).join("");
+
 }
 
 function equal(a, b) {
@@ -276,10 +283,13 @@ function equal(a, b) {
   let diff = 0;
 
   for (let i = 0; i < a.length; i++) {
+
     diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+
   }
 
   return diff === 0;
+
 }
 
 // ==========================================
@@ -314,6 +324,7 @@ async function authorized(request, secret) {
       "trader-session-v1:" + match[1]
     )
   );
+
 }
 
 // ==========================================
@@ -323,12 +334,14 @@ async function authorized(request, secret) {
 async function traderPage(request, env) {
 
   if (!env.PRICE_ACCESS_KEY) {
+
     return json(
       {
         error: "Trader service unavailable"
       },
       503
     );
+
   }
 
   const url = new URL(request.url);
@@ -385,10 +398,11 @@ async function traderPage(request, env) {
   );
 
   return response;
+
 }
 
 // ==========================================
-// تحميل الأسعار عبر Service Binding
+// تحميل الأسعار والتشخيص التفصيلي
 // ==========================================
 
 async function prices(request, env, ctx) {
@@ -396,17 +410,21 @@ async function prices(request, env, ctx) {
   const secret = env.PRICE_ACCESS_KEY;
 
   if (!secret) {
+
     return json(
       { authorized: false },
       503
     );
+
   }
 
   if (!await authorized(request, secret)) {
+
     return json(
       { authorized: false },
       401
     );
+
   }
 
   const origin = request.headers.get("Origin");
@@ -415,13 +433,19 @@ async function prices(request, env, ctx) {
     origin &&
     origin !== new URL(request.url).origin
   ) {
+
     return json(
       { authorized: false },
       403
     );
+
   }
 
+  let stage = "cache-key";
+
   try {
+
+    // المرحلة الأولى: مفتاح التخزين المؤقت
 
     const url = new URL(request.url);
 
@@ -438,14 +462,20 @@ async function prices(request, env, ctx) {
 
     const cache = caches.default;
 
+    // المرحلة الثانية: قراءة التخزين المؤقت
+
+    stage = "cache-match";
+
     const cached = await cache.match(key);
 
     if (cached) {
+
       return output(
         cached,
         "X-Price-Cache",
         "HIT"
       );
+
     }
 
     // التحقق من وجود الربط الداخلي
@@ -466,7 +496,9 @@ async function prices(request, env, ctx) {
 
     }
 
-    // الاتصال المباشر بخدمة الأسعار
+    // المرحلة الثالثة: الاتصال بخدمة الأسعار
+
+    stage = "service-fetch";
 
     const upstream = await env.PRICE_SERVICE.fetch(
       new Request(
@@ -486,8 +518,6 @@ async function prices(request, env, ctx) {
       )
     );
 
-    // تسجيل رقم الخطأ الحقيقي
-
     if (!upstream.ok) {
 
       console.error(
@@ -505,14 +535,23 @@ async function prices(request, env, ctx) {
 
     }
 
+    // المرحلة الرابعة: قراءة استجابة الأسعار
+
+    stage = "response-json";
+
     const data = await upstream.json();
 
     if (
+      !data ||
       data.authorized !== true ||
       !data.prices ||
       typeof data.prices !== "object" ||
       Array.isArray(data.prices)
     ) {
+
+      console.error(
+        "Price diagnostic: invalid-response-shape"
+      );
 
       return json(
         { authorized: false },
@@ -520,6 +559,10 @@ async function prices(request, env, ctx) {
       );
 
     }
+
+    // المرحلة الخامسة: تجهيز الاستجابة
+
+    stage = "response-create";
 
     const response = Response.json(
       {
@@ -536,10 +579,22 @@ async function prices(request, env, ctx) {
       }
     );
 
+    // المرحلة السادسة: حفظ التخزين المؤقت
+
+    stage = "cache-put";
+
     ctx.waitUntil(
       cache.put(key, response.clone())
-        .catch(() => {})
+        .catch(() =>
+          console.error(
+            "Price diagnostic: cache-put rejected"
+          )
+        )
     );
+
+    // المرحلة السابعة: إرسال الاستجابة
+
+    stage = "response-output";
 
     return output(
       response,
@@ -547,10 +602,26 @@ async function prices(request, env, ctx) {
       "MISS"
     );
 
-  } catch {
+  } catch (error) {
+
+    const kind = [
+      "TypeError",
+      "SyntaxError",
+      "Error",
+      "AbortError",
+      "RangeError",
+      "NetworkError",
+      "SecurityError",
+      "InvalidStateError"
+    ].includes(error?.name)
+      ? error.name
+      : "UnknownError";
 
     console.error(
-      "Price service binding or response processing failed"
+      "Price diagnostic: stage=" +
+      stage +
+      " type=" +
+      kind
     );
 
     return json(
@@ -562,6 +633,7 @@ async function prices(request, env, ctx) {
     );
 
   }
+
 }
 
 // ==========================================
@@ -584,7 +656,7 @@ export default {
       return json({
         status: "ok",
         service: "mdallal-sport",
-        version: "1.2.1"
+        version: "1.2.2"
       });
 
     }
