@@ -14,17 +14,13 @@ const CATALOG_API =
 
 const CATALOG_REFRESH_INTERVAL = 300000;
 
-const PRICE_API =
-  "https://mdallal-prices.mustafanujoom-453.workers.dev/prices";
-
-const PRICE_STORAGE_KEY =
-  "mdallal_private_access_v1";
+const PRICE_API = "/api/prices";
 
 const PRICE_REFRESH_INTERVAL = 300000;
 let lastPriceAttempt = 0;
 
 let privatePrices = Object.create(null);
-let priceAccessKey = "";
+let traderMode = false;
 let pricesAuthorized = false;
 let pricesLoading = false;
 let priceGeneration = 0;
@@ -44,56 +40,15 @@ let lastCatalogLoad = 0;
 // ==========================================
 
 function readPriceAccess(){
-
   const url = new URL(window.location.href);
-
-  const fragment = new URLSearchParams(
-    url.hash.slice(1)
-  );
-
-  const mode = url.searchParams.get("mode");
-  const incomingKey = fragment.get("key");
-
-  if(mode === "public"){
-    return "";
-  }
-
-  if(incomingKey){
-
-    if(incomingKey.length > 1024){
-      return "";
-    }
-
-    try{
-      localStorage.setItem(
-        PRICE_STORAGE_KEY,
-        incomingKey
-      );
-    }catch{
-      console.warn(
-        "Private access storage unavailable."
-      );
-    }
-
-    return incomingKey;
-  }
-
-  if(mode === "private"){
-
-    try{
-      return localStorage.getItem(
-        PRICE_STORAGE_KEY
-      ) || "";
-    }catch{
-      return "";
-    }
-
-  }
-
-  return "";
+  return url.origin === "https://mdallal.app" &&
+    url.pathname === "/wh0" &&
+    url.searchParams.get("mode") !== "public";
 }
 
-priceAccessKey = readPriceAccess();
+try { localStorage.removeItem("mdallal_private_access_v1"); } catch {}
+
+traderMode = readPriceAccess();
 
 window.mdallalHasPriceAccess = function(){
   return pricesAuthorized === true;
@@ -106,7 +61,7 @@ function clearPrices(){
 
 async function loadPrivatePrices(){
 
-  if(!priceAccessKey || pricesLoading ||
+  if(!traderMode || pricesLoading ||
      Date.now() - lastPriceAttempt < PRICE_REFRESH_INTERVAL){
     return;
   }
@@ -122,7 +77,7 @@ async function loadPrivatePrices(){
 
   const timeout = setTimeout(()=>{
     controller.abort();
-  },15000);
+  },20000);
 
   try{
 
@@ -132,14 +87,12 @@ async function loadPrivatePrices(){
         method:"POST",
 
         headers:{
-          "Content-Type":"application/json",
-          "Authorization":
-            "Bearer " + priceAccessKey
+          "Content-Type":"application/json"
         },
 
         body:JSON.stringify({}),
         cache:"no-store",
-        credentials:"omit",
+        credentials:"same-origin",
         referrerPolicy:"no-referrer",
         signal:controller.signal
       }
@@ -155,14 +108,6 @@ async function loadPrivatePrices(){
     ){
 
       clearPrices();
-      priceAccessKey = "";
-
-      try{
-        localStorage.removeItem(
-          PRICE_STORAGE_KEY
-        );
-      }catch{}
-
       return;
     }
 
@@ -258,9 +203,9 @@ async function loadPrivatePrices(){
 
 function refreshPriceAccess(){
 
-  const nextKey = readPriceAccess();
+  const nextMode = readPriceAccess();
 
-  if(nextKey !== priceAccessKey){
+  if(nextMode !== traderMode){
 
     priceGeneration++;
 
@@ -270,7 +215,7 @@ function refreshPriceAccess(){
 
     activePriceRequest = null;
     pricesLoading = false;
-    priceAccessKey = nextKey;
+    traderMode = nextMode;
     lastPriceAttempt = 0;
 
     clearPrices();
@@ -278,7 +223,7 @@ function refreshPriceAccess(){
 
   }
 
-  if(priceAccessKey){
+  if(traderMode){
     loadPrivatePrices();
   }
 
@@ -977,7 +922,7 @@ setInterval(
 
   refreshCatalogIfNeeded,
 
-  CATALOG_REFRESH_INTERVAL
+  15000
 
 );
 
@@ -985,7 +930,7 @@ setInterval(
 // تحديث الأسعار تلقائياً
 // ==========================================
 
-if(priceAccessKey){
+if(traderMode){
 
   loadPrivatePrices();
 
@@ -995,7 +940,7 @@ setInterval(()=>{
 
   if(
 
-    priceAccessKey &&
+    traderMode &&
 
     document.visibilityState === "visible"
 
@@ -1005,7 +950,7 @@ setInterval(()=>{
 
   }
 
-},PRICE_REFRESH_INTERVAL);
+},15000);
 
 document.addEventListener(
 
