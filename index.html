@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -1744,6 +1745,30 @@ function icon(name){
 
 }
 
+function mdallalImageURL(original, width){
+  try {
+    const url = new URL(original);
+    if(url.origin !== "https://res.cloudinary.com" || url.search || url.hash) return original;
+    const match = url.pathname.match(/^(\/mxxcenmg\/image\/upload\/)(v\d+\/.+)$/);
+    if(!match) return original;
+    url.pathname = match[1] + "c_limit,w_" + width + ",q_auto:good,f_auto/" + match[2];
+    return url.href;
+  } catch { return original; }
+}
+
+function mdallalSetImage(image, original, width, onFailure){
+  const optimized = mdallalImageURL(original, width);
+  image.onerror = () => {
+    if(optimized !== original && image.src === optimized){
+      image.src = original;
+    } else {
+      image.onerror = null;
+      if(onFailure) onFailure();
+    }
+  };
+  image.src = optimized;
+}
+
 function safeImage(value){
 
   if(!value) return "";
@@ -2277,13 +2302,9 @@ function renderCategories(){
       image.alt =
         displayCategoryName(category);
 
-      image.src = imageURL;
-
-      image.onerror = ()=>{
-
+      mdallalSetImage(image, imageURL, 600, ()=>{
         picture.textContent = symbol;
-
-      };
+      });
 
       picture.appendChild(image);
 
@@ -2375,13 +2396,9 @@ function makeProduct(product){
 
     image.alt = product.name;
 
-    image.src = imageURL;
-
-    image.onerror = ()=>{
-
+    mdallalSetImage(image, imageURL, 800, ()=>{
       image.hidden = true;
-
-    };
+    });
 
     card.appendChild(image);
 
@@ -3407,9 +3424,7 @@ function renderCart(){
 
       image.alt = item.name;
 
-      image.src = imageURL;
-
-      image.onerror = ()=>image.hidden=true;
+      mdallalSetImage(image, imageURL, 800, ()=>image.hidden=true);
 
       row.appendChild(image);
 
@@ -4696,7 +4711,7 @@ if("serviceWorker" in navigator){
 
 <script type="module" src="./catalog.js?v=32"></script>
 
-<script type="module" src="./product.js?v=30"></script>
+<script type="module" src="./product.js?v=31"></script>
 
 <script src="./install.js?v=1"></script>
 
