@@ -6,7 +6,9 @@
     "directory": ".",
     "binding": "ASSETS",
     "run_worker_first": [
-      "/api/*"
+      "/api/*",
+      "/wh0",
+      "/wh0/*"
     ]
   }
 }
