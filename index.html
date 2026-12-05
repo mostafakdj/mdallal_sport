@@ -10,7 +10,13 @@
 
 <title>MDALLAL SPORTS | مدلل سبورت</title>
 
-<link rel="manifest" href="./manifest.json">
+<link rel="manifest" id="mdallalManifest" href="./manifest.json">
+<script>
+  if (location.origin === "https://mdallal.app" &&
+      /^\/wh0\/?$/.test(location.pathname)) {
+    document.getElementById("mdallalManifest").href = "/manifest-trader.json";
+  }
+</script>
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="icon" type="image/png" href="./icon-192.png">
 
