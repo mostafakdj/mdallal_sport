@@ -233,7 +233,8 @@ function getProtectedPrice(productId){
 
   if(!pricesAuthorized){
     return {
-      price:null,
+      images: Array.isArray(data.images) ? data.images.filter(v=>typeof v==="string" && v.startsWith("https://")).slice(0,12) : [],
+    price:null,
       currency:""
     };
   }

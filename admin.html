@@ -1752,6 +1752,7 @@ function openEditor(product=null){
 
     "";
 
+  $("image").dataset.gallery = JSON.stringify(product?.images || []);
   $("image").dispatchEvent(
 
     new Event("input",{bubbles:true})
@@ -2031,6 +2032,7 @@ $("productForm").addEventListener("submit",async event=>{
     image:image,
 
     image_url:image,
+    images: [...new Set([image, ...JSON.parse($("image").dataset.gallery || "[]")].filter(v=>typeof v==="string" && v.startsWith("https://")))].slice(0,12),
 
     active:$("active").checked,
 
@@ -2332,7 +2334,7 @@ updateButtons();
 
 </script>
 
-<script type="module" src="./upload.js"></script>
+<script type="module" src="./upload.js?v=2"></script>
 
 <script type="module" src="./categories.js?v=21"></script>
 
