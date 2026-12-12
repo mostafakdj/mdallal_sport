@@ -1110,6 +1110,24 @@ function openProduct(card){
 
   }
 
+  const box = $("detailImageBox");
+  box.querySelector(".product-gallery-controls")?.remove();
+  const photos=[...new Set([currentImage,...(Array.isArray(currentProduct.images)?currentProduct.images:[])].filter(v=>typeof v==="string" && v.startsWith("https://")))].slice(0,12);
+  const img=$("detailImage");
+  img.ontouchstart=null;img.ontouchend=null;
+  if(photos.length>1){
+    let index=0;
+    const controls=document.createElement("div");controls.className="product-gallery-controls";
+    controls.style.cssText="display:flex;justify-content:center;align-items:center;gap:12px;padding:8px";
+    const prev=document.createElement("button"),next=document.createElement("button"),count=document.createElement("span");
+    prev.type=next.type="button";prev.textContent="السابق";next.textContent="التالي";
+    const show=(i)=>{index=(i+photos.length)%photos.length;currentImage=photos[index];if(typeof window.mdallalSetImage==="function")window.mdallalSetImage(img,currentImage,800);else img.src=currentImage;count.textContent=(index+1)+" / "+photos.length;};
+    prev.onclick=()=>show(index-1);next.onclick=()=>show(index+1);
+    controls.append(prev,count,next);box.append(controls);show(0);
+    let start=null;
+    img.ontouchstart=e=>{start=e.touches[0].clientX;};
+    img.ontouchend=e=>{if(start!==null){const delta=e.changedTouches[0].clientX-start;if(Math.abs(delta)>45)show(index+(delta>0?1:-1));}start=null;};
+  }
   renderSaleDetails();
 
   renderOptions("color");
