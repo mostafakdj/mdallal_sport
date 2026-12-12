@@ -3,6 +3,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium, devices } = require("playwright");
 
+const simulateSafari = process.env.MDALLAL_NO_WEBP === "1";
+
 const fixture = {
   id:"demo", name:"منتج تجريبي", description:"صور تجريبية",
   category:"ملاكمة", category_id:"boxing", active:true, stock:8, sale_unit:"piece",
@@ -66,7 +68,11 @@ async function routeMock(context, options={}) {
     if(url.hostname.startsWith("mdallal-upload.")) return json(200,{cloud_name:"test",api_key:"test",timestamp:1,signature:"test",upload_preset:"test"});
     if(url.hostname==="api.cloudinary.com") {
       const n=++mock.upload;
-      mock.types.push(route.request().postDataBuffer().includes(Buffer.from("Content-Type: image/webp")));
+      const data = route.request().postDataBuffer();
+      const [mime,ext,magic] = simulateSafari
+        ? ["image/jpeg","jpg",Buffer.from([0xff,0xd8,0xff])]
+        : ["image/webp","webp",Buffer.from("RIFF")];
+      mock.types.push(data.includes(Buffer.concat([Buffer.from('filename="product.'+ext+'"\r\nContent-Type: '+mime+'\r\n\r\n'),magic])));
       return n===2 ? json(500,{error:{message:"test upload failure"}}) : json(200,{secure_url:`https://media.test/new-${n}.webp`});
     }
     mock.unexpected.push(url.pathname);
@@ -145,6 +151,13 @@ async function routeMock(context, options={}) {
     }
     const ctx=await browser.newContext({serviceWorkers:"block"});
     const mock=await routeMock(ctx);
+    if (simulateSafari) await ctx.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function(callback, mime, quality) {
+        return original.call(this, callback, mime === "image/webp" ? "image/png" : mime, quality);
+      };
+      window.createImageBitmap = undefined;
+    });
     const page=await ctx.newPage();
 
     page.setDefaultTimeout(5000);
@@ -163,7 +176,7 @@ async function routeMock(context, options={}) {
     await page.locator("#uploadImageButton").click();
     await page.getByText("تم رفع الصورة بنجاح. اضغط حفظ المنتج.",{exact:true}).waitFor();
     assert.equal(mock.upload,4,"should retry only the two remaining files");
-    assert(mock.types.every(Boolean),"uploads are true WebP");
+    assert(mock.types.every(Boolean),"uploaded bytes, MIME and filename match the selected codec");
     await page.getByRole("button",{name:"رئيسية",exact:true}).first().click();
     await page.locator("#saveProductPhotos").click();
     await page.getByText("تم حفظ الصور فقط، دون تعديل السعر أو المخزون.",{exact:true}).waitFor();
@@ -172,7 +185,7 @@ async function routeMock(context, options={}) {
     assert.equal(write.ref,"products/demo");
     assert.equal(write.data.image,"https://media.test/b.webp");
     assert.equal(write.data.images.length,5);
-    console.log("PASS admin WebP batch, failed upload/retry, cover selection and media-only write");
+    console.log(simulateSafari ? "PASS WebKit-style JPEG fallback, image decode, retry, and photo-only save" : "PASS admin WebP batch, failed upload/retry, cover selection and media-only write");
     await ctx.close();
   } finally {await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

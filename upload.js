@@ -170,53 +170,71 @@ fileInput.addEventListener("change", () => {
 
 });
 
-async function compressImage(file) {
+async function decodeUploadImage(file) {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file);
+      return {image: bitmap, release: () => bitmap.close()};
+    } catch {
+      // Try the browser's image decoder (e.g. when the OS can open this format).
+    }
+  }
 
-  const bitmap = await createImageBitmap(file);
+  const url = URL.createObjectURL(file);
+  try {
+    const image = await new Promise((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error("تعذر فتح الصورة. جرّب صورة JPG أو PNG"));
+      element.src = url;
+    });
+    return {image, release: () => URL.revokeObjectURL(url)};
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+}
 
-  const maxSize = 1600;
-
-  const ratio = Math.min(
-    1,
-    maxSize / Math.max(bitmap.width, bitmap.height)
-  );
-
-  const canvas = document.createElement("canvas");
-
-  canvas.width = Math.max(
-    1, Math.round(bitmap.width * ratio)
-  );
-
-  canvas.height = Math.max(
-    1, Math.round(bitmap.height * ratio)
-  );
-
-  const ctx = canvas.getContext("2d");
-
-  ctx.fillStyle = "#FFFFFF";
-
-  ctx.fillRect(
-    0, 0, canvas.width, canvas.height
-  );
-
-  ctx.drawImage(
-    bitmap, 0, 0, canvas.width, canvas.height
-  );
-
-  bitmap.close();
-
-  return new Promise((resolve, reject) => {
-
-    canvas.toBlob(
-      blob => blob?.type === "image/webp"
-        ? resolve(blob)
-        : reject(new Error("تعذر ضغط الصورة")),
-      "image/webp",
-      0.82
-    );
-
+function encodeCanvas(canvas, mime, quality) {
+  return new Promise(resolve => {
+    try {
+      canvas.toBlob(blob => resolve(blob?.type === mime && blob.size ? blob : null), mime, quality);
+    } catch {
+      resolve(null);
+    }
   });
+}
 
+async function compressImage(file) {
+  const {image, release} = await decodeUploadImage(file);
+  const canvas = document.createElement("canvas");
+  try {
+    const width = image.naturalWidth || image.width;
+    const height = image.naturalHeight || image.height;
+    if (!width || !height) throw new Error("تعذر قراءة أبعاد الصورة");
+    const ratio = Math.min(1, 1600 / Math.max(width, height));
+    canvas.width = Math.max(1, Math.round(width * ratio));
+    canvas.height = Math.max(1, Math.round(height * ratio));
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("تعذر تجهيز الصورة");
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    const webp = await encodeCanvas(canvas, "image/webp", 0.82);
+    if (webp) return {blob: webp, name: "product.webp"};
+
+    // Some Safari versions return PNG when asked to encode WebP.
+    // Explicitly choose compressed JPEG instead and keep MIME and filename aligned.
+    const jpeg = await encodeCanvas(canvas, "image/jpeg", 0.88);
+    if (jpeg) return {blob: jpeg, name: "product.jpg"};
+
+    throw new Error("تعذر ضغط الصورة. جرّب صورة JPG أو PNG أخرى");
+  } finally {
+    release();
+    canvas.width = canvas.height = 1;
+  }
 }
 
 uploadButton.addEventListener("click", async () => {
@@ -274,7 +292,7 @@ uploadButton.addEventListener("click", async () => {
     message.textContent = "جاري تجهيز الصورة...";
 
     for (const file of files) {
-    const compressed = await compressImage(file);
+    const {blob, name} = await compressImage(file);
 
     const token = await user.getIdToken();
 
@@ -305,7 +323,7 @@ uploadButton.addEventListener("click", async () => {
     const formData = new FormData();
 
     formData.append(
-      "file", compressed, "product.webp"
+      "file", blob, name
     );
 
     formData.append("api_key", signed.api_key);
