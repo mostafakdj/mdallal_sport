@@ -1,3 +1,4 @@
+import { productPhotos } from "./image-gallery.js";
 const style = document.createElement("style");
 
 style.textContent = `
@@ -1047,18 +1048,8 @@ function openProduct(card){
 
     "";
 
-  const imageUrl =
-    currentProduct.image_url || "";
-
-  currentImage =
-
-    typeof imageUrl==="string" &&
-
-    imageUrl.startsWith("https://")
-
-      ? imageUrl
-
-      : "";
+  const photos = productPhotos(currentProduct.image_url, currentProduct.images);
+  currentImage = photos[0] || "";
 
   selectedColor = "";
 
@@ -1110,6 +1101,24 @@ function openProduct(card){
 
   }
 
+  const box = $("detailImageBox");
+  box.querySelector(".product-gallery-controls")?.remove();
+  const img=$("detailImage");
+  img.ontouchstart=null;img.ontouchend=null;img.ontouchcancel=null;
+  if(photos.length>1){
+    let index=0;
+    const controls=document.createElement("div");controls.className="product-gallery-controls";
+    controls.style.cssText="display:flex;justify-content:center;align-items:center;gap:12px;padding:8px";
+    const prev=document.createElement("button"),next=document.createElement("button"),count=document.createElement("span");
+    prev.type=next.type="button";prev.textContent="السابق";next.textContent="التالي";count.setAttribute("aria-live","polite");
+    const show=(i)=>{index=(i+photos.length)%photos.length;currentImage=photos[index];if(typeof window.mdallalSetImage==="function")window.mdallalSetImage(img,currentImage,800);else img.src=currentImage;count.textContent=(index+1)+" / "+photos.length;};
+    prev.onclick=()=>show(index-1);next.onclick=()=>show(index+1);
+    controls.append(prev,count,next);box.append(controls);show(0);
+    let start=null;
+    img.ontouchstart=e=>{start={x:e.touches[0].clientX,y:e.touches[0].clientY};};
+    img.ontouchcancel=()=>{start=null;};
+    img.ontouchend=e=>{if(start!==null){const point=e.changedTouches[0];const delta=point.clientX-start.x;const dy=point.clientY-start.y;if(Math.abs(delta)>45 && Math.abs(delta)>Math.abs(dy)*1.4)show(index+(delta>0?1:-1));}start=null;};
+  }
   renderSaleDetails();
 
   renderOptions("color");

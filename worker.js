@@ -8,7 +8,7 @@ const PRICE_API =
 
 const PRODUCT_FIELDS = [
   "name", "description", "category",
-  "category_id", "image", "image_url",
+  "category_id", "image", "image_url", "images", "image_thumb_url",
   "active", "stock", "sale_unit",
   "pieces_per_unit", "has_colors",
   "colors", "has_sizes", "sizes",
@@ -180,14 +180,28 @@ function output(response, header, value) {
 // تحميل الكتالوج العام
 // ==========================================
 
+// Only this anonymous, field-allowlisted endpoint is browser-cacheable.
+function catalogOutput(response, result) {
+  const headers = new Headers(response.headers);
+  const cachedAt = Number(headers.get("X-Catalog-Generated"));
+  const remaining = cachedAt > 0
+    ? Math.max(0, CACHE_SECONDS - Math.ceil((Date.now() - cachedAt) / 1000))
+    : 0;
+  headers.delete("X-Catalog-Generated");
+  headers.delete("Age"); // Remaining freshness already accounts for the cached snapshot age.
+  headers.set("Cache-Control", `public, max-age=${Math.min(60, remaining)}, must-revalidate`);
+  headers.set("X-Catalog-Cache", result);
+  return new Response(response.body, {status: response.status, headers});
+}
+
 async function catalog(request, ctx) {
 
   const cache = caches.default;
 
   const url = new URL(request.url);
 
-  url.pathname = "/api/catalog";
-  url.search = "";
+  url.pathname = "/api/__catalog-cache/gallery-v1";
+  url.search = ""; // The synthetic cache key is independent of client query strings.
   url.hash = "";
 
   const key = new Request(url.toString());
@@ -206,11 +220,7 @@ async function catalog(request, ctx) {
 
   if (cached) {
 
-    return output(
-      cached,
-      "X-Catalog-Cache",
-      "HIT"
-    );
+    return catalogOutput(cached, "HIT");
 
   }
 
@@ -231,17 +241,19 @@ async function catalog(request, ctx) {
 
       ]);
 
+    const generated = Date.now();
     const response = Response.json(
       {
         success: true,
         products,
         categories,
-        updated_at: new Date().toISOString()
+        updated_at: new Date(generated).toISOString()
       },
       {
         headers: {
           "Cache-Control":
             `public, max-age=${CACHE_SECONDS}`,
+          "X-Catalog-Generated": String(generated),
 
           "X-Content-Type-Options": "nosniff"
         }
@@ -263,11 +275,7 @@ async function catalog(request, ctx) {
 
     }
 
-    return output(
-      response,
-      "X-Catalog-Cache",
-      "MISS"
-    );
+    return catalogOutput(response, "MISS");
 
   } catch {
 

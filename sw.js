@@ -1,4 +1,4 @@
-const CACHE_NAME = "mdallal-sports-auto-v4";
+const CACHE_NAME = "mdallal-sports-auto-v7";
 
 const SCOPE = self.registration.scope;
 
@@ -145,6 +145,12 @@ self.addEventListener("fetch", event => {
     return;
 
   }
+
+  // Immutable media and the public catalog use normal HTTP cache rules.
+  if (request.method === "GET" && !url.search && !request.headers.has("Authorization") && (
+    url.pathname === "/api/catalog" ||
+    /^\/media\/products\/[0-9a-f]{64}\.webp$/.test(url.pathname)
+  )) return;
 
   const isNavigation =
     request.mode === "navigate";

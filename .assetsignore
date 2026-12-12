@@ -8,3 +8,6 @@ wrangler.json
 node_modules/
 .env*
 .dev.vars*
+
+tests/
+tooling/

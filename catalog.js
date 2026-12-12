@@ -1,16 +1,9 @@
-import { db } from "./firebase-config.js";
-
-import {
-  collection,
-  query,
-  where,
-  getDocsFromServer
-} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import { productPhotos, productThumbnail } from "./image-gallery.js";
 
 // إعدادات تحميل البيانات
 
 const CATALOG_API =
-  "https://mdallal.app/api/catalog";
+  "/api/catalog";
 
 const CATALOG_REFRESH_INTERVAL = 300000;
 
@@ -464,6 +457,8 @@ function normalizeProduct(data){
     data.show_dozen_sizes === true &&
     dozenSizes.length > 0;
 
+  const images = productPhotos(data.image || data.image_url, data.images);
+
   return {
 
     id:data.id,
@@ -486,10 +481,9 @@ function normalizeProduct(data){
 
     currency:"",
 
-    image_url:
-      data.image ||
-      data.image_url ||
-      "",
+    image_url: images[0] || "",
+    images,
+    image_thumb_url: productThumbnail(data.image || data.image_url, data.image_thumb_url),
 
     active:true,
 
@@ -708,7 +702,7 @@ async function loadFromCloudflare(){
 
       {
         method:"GET",
-        cache:"no-store",
+        cache:"default",
         credentials:"omit",
         signal:controller.signal
       }
@@ -754,6 +748,11 @@ async function loadFromCloudflare(){
 // ==========================================
 
 async function loadFromFirebase(){
+  // Public visitors using the edge catalog never download or initialize Firebase.
+  const [{ db }, {collection, query, where, getDocsFromServer}] = await Promise.all([
+    import("./firebase-config.js"),
+    import("https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js")
+  ]);
 
   const categoriesQuery = query(
 
@@ -827,6 +826,8 @@ async function loadCatalog(){
       await loadFromCloudflare();
 
     }catch(error){
+
+      if (productsReady && categoriesReady) return;
 
       console.warn(
         "Cloudflare unavailable. Using Firebase.",

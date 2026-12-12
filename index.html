@@ -2401,9 +2401,13 @@ function makeProduct(product){
 
     image.alt = product.name;
 
-    mdallalSetImage(image, imageURL, 800, ()=>{
-      image.hidden = true;
-    });
+    const thumbnail = safeImage(product.image_thumb_url);
+    const loadOriginal = () => mdallalSetImage(image, imageURL, 800, ()=>{ image.hidden = true; });
+    if (thumbnail && thumbnail !== imageURL) {
+      mdallalSetImage(image, thumbnail, 480, loadOriginal);
+    } else {
+      loadOriginal();
+    }
 
     card.appendChild(image);
 
@@ -2635,6 +2639,8 @@ function renderProducts(){
         c.name===product.category
 
       );
+
+    if (!matchesCategory || !search) return matchesCategory;
 
     const text = [
 
@@ -4716,9 +4722,9 @@ if("serviceWorker" in navigator){
 
 
 
-<script type="module" src="./catalog.js?v=34"></script>
+<script type="module" src="./catalog.js?v=37"></script>
 
-<script type="module" src="./product.js?v=31"></script>
+<script type="module" src="./product.js?v=34"></script>
 
 <script src="./install.js?v=1"></script>
 

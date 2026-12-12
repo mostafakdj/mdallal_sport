@@ -634,6 +634,7 @@ hr{
 
 <script type="module">
 
+import { productImageFields, productPhotos, readPhotoList } from "./image-gallery.js";
 import { db, auth } from "./firebase-config.js";
 
 import {
@@ -1752,6 +1753,11 @@ function openEditor(product=null){
 
     "";
 
+  $("image").dataset.gallery = JSON.stringify(product?.images || []);
+  $("image").dataset.savedCover = $("image").value;
+  $("image").dataset.savedThumbnail = product?.image_thumb_url || "";
+  const photoSave = $("saveProductPhotos");
+  if (photoSave) photoSave.hidden = !editingId;
   $("image").dispatchEvent(
 
     new Event("input",{bubbles:true})
@@ -1855,6 +1861,43 @@ $("search").addEventListener(
   "input",renderProducts
 
 );
+
+function editorImageFields() {
+  const input = $("image");
+  const fields = productImageFields(input.value, readPhotoList(input.dataset.gallery));
+  if (fields.image !== input.dataset.savedCover) fields.image_thumb_url = "";
+  return fields;
+}
+
+document.addEventListener("mdallal:save-product-photos", async () => {
+  if (!isAdmin() || saving || !editingId || $("image").dataset.uploading === "1") return;
+  const input = $("image");
+  const fields = editorImageFields();
+  if (input.value.trim() && !productPhotos(input.value, []).length) {
+    editorMessage("يجب أن يكون رابط الصورة HTTPS.");
+    return;
+  }
+  saving = true;
+  updateButtons();
+  const button = $("saveProductPhotos");
+  button.disabled = true;
+  const list = $("productList");
+  const oldInert = list.inert;
+  list.inert = true;
+  try {
+    await updateDoc(doc(db, "products", editingId), {...fields, updated_at:serverTimestamp()});
+    input.dataset.savedCover = fields.image;
+    if ("image_thumb_url" in fields) input.dataset.savedThumbnail = fields.image_thumb_url;
+    editorMessage("تم حفظ الصور فقط، دون تعديل السعر أو المخزون.");
+  } catch (error) {
+    editorMessage("تعذر حفظ الصور: " + (error.code || error.message));
+  } finally {
+    button.disabled = false;
+    list.inert = oldInert;
+    saving = false;
+    updateButtons();
+  }
+});
 
 $("productForm").addEventListener("submit",async event=>{
 
@@ -2028,9 +2071,7 @@ $("productForm").addEventListener("submit",async event=>{
 
     stock:Number($("stock").value),
 
-    image:image,
-
-    image_url:image,
+    ...editorImageFields(),
 
     active:$("active").checked,
 
@@ -2332,7 +2373,7 @@ updateButtons();
 
 </script>
 
-<script type="module" src="./upload.js"></script>
+<script type="module" src="./upload.js?v=3"></script>
 
 <script type="module" src="./categories.js?v=21"></script>
 
