@@ -28,7 +28,7 @@ uploadPanel.innerHTML = `
   <input
     id="productImageFile"
     type="file"
-    accept="image/*"
+    accept="image/*" multiple
   >
 
   <img
@@ -78,6 +78,32 @@ const saveButton =
 
 let previewUrl = null;
 let uploading = false;
+const gallery = document.createElement("div");
+uploadPanel.append(gallery);
+function urls(){
+  return [...new Set([imageInput.value.trim(), ...JSON.parse(imageInput.dataset.gallery || "[]")].filter(v=>typeof v==="string" && v.startsWith("https://")))].slice(0,12);
+}
+function setGallery(values){
+  imageInput.value = values[0] || "";
+  imageInput.dataset.gallery = JSON.stringify(values);
+  renderGallery();
+}
+function renderGallery(){
+  gallery.replaceChildren();
+  const values=urls();
+  values.forEach((url,i)=>{
+    const row=document.createElement("div");
+    row.style.cssText="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0";
+    const img=document.createElement("img");img.src=url;img.alt="صورة "+(i+1);img.style.cssText="width:64px;height:64px;object-fit:contain";row.append(img);
+    const button=(label,fn)=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.disabled=uploading;b.onclick=fn;row.append(b);};
+    if(i===0){const t=document.createElement("span");t.textContent="الرئيسية";row.append(t);}
+    else {button("رئيسية",()=>setGallery([url,...values.filter(x=>x!==url)]));button("↑",()=>{const v=[...values];[v[i-1],v[i]]=[v[i],v[i-1]];setGallery(v);});}
+    button("حذف",()=>setGallery(values.filter(x=>x!==url)));
+    gallery.append(row);
+  });
+}
+imageInput.addEventListener("input",renderGallery);
+
 
 function resetUpload() {
 
@@ -128,7 +154,7 @@ fileInput.addEventListener("change", () => {
   preview.src = previewUrl;
   preview.hidden = false;
 
-  message.textContent = "الصورة جاهزة للرفع.";
+  message.textContent = "عدد الصور المختارة: " + fileInput.files.length;
 
 });
 
@@ -196,7 +222,9 @@ uploadButton.addEventListener("click", async () => {
 
   }
 
-  const file = fileInput.files[0];
+  const files = Array.from(fileInput.files);
+  if (urls().length + files.length > 12) { message.textContent="الحد الأقصى 12 صورة للمنتج."; return; }
+  const file = files[0];
 
   if (!file) {
 
@@ -206,7 +234,7 @@ uploadButton.addEventListener("click", async () => {
 
   }
 
-  if (file.size > 20 * 1024 * 1024) {
+  if (files.some(f=>!f.type.startsWith("image/") || f.size > 20 * 1024 * 1024)) {
 
     message.textContent =
       "اختر صورة أصغر من 20 ميغابايت.";
@@ -230,6 +258,7 @@ uploadButton.addEventListener("click", async () => {
 
     message.textContent = "جاري تجهيز الصورة...";
 
+    for (const file of files) {
     const compressed = await compressImage(file);
 
     const token = await user.getIdToken();
@@ -301,7 +330,7 @@ uploadButton.addEventListener("click", async () => {
       throw new Error("انتهت جلسة تسجيل الدخول");
     }
 
-    imageInput.value = result.secure_url;
+    setGallery([...urls(), result.secure_url]);
 
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
@@ -312,7 +341,9 @@ uploadButton.addEventListener("click", async () => {
     preview.hidden = false;
 
     message.textContent =
-      "✅ تم رفع الصورة بنجاح. اضغط حفظ المنتج.";
+      "تم رفع الصورة بنجاح. اضغط حفظ المنتج.";
+    }
+    fileInput.value = "";
 
   } catch (error) {
 
@@ -322,6 +353,7 @@ uploadButton.addEventListener("click", async () => {
   } finally {
 
     uploading = false;
+    renderGallery();
     uploadButton.disabled = false;
     saveButton.disabled = false;
     fileInput.disabled = false;
