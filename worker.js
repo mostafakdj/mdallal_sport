@@ -8,7 +8,7 @@ const PRICE_API =
 
 const PRODUCT_FIELDS = [
   "name", "description", "category",
-  "category_id", "image", "image_url",
+  "category_id", "image", "image_url", "images",
   "active", "stock", "sale_unit",
   "pieces_per_unit", "has_colors",
   "colors", "has_sizes", "sizes",
