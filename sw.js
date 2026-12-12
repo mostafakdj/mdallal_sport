@@ -1,4 +1,4 @@
-const CACHE_NAME = "mdallal-sports-auto-v4";
+const CACHE_NAME = "mdallal-sports-auto-v5";
 
 const SCOPE = self.registration.scope;
 
